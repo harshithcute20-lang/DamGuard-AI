@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DamGuard AI - Intelligent Flood Monitoring</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+:root {
+  --bg:#06121a;
+  --bg2:#0a1c26;
+  --panel:rgba(16,38,50,.62);
+  --panel-solid:#0e2530;
+  --edge:rgba(140,205,230,.14);
+  --edge-strong:rgba(140,205,230,.28);
+  --text:#e8f3f8;
+  --muted:#8aa5b3;
+  --water:#4cc3e8;
+  --safe:#3ecf9a;
+  --watch:#f2b53a;
+  --danger:#ff5a4d;
+  --status:var(--safe);
+  --radius:16px;
+}
+
+* { box-sizing:border-box; }
+
+html { background:var(--bg); }
+
+body {
+  margin:0;
+  min-height:100vh;
+  color:var(--text);
+  font:15px/1.5 'Manrope',system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+  background:
+    radial-gradient(900px 500px at 12% -10%,rgba(76,195,232,.14),transparent 60%),
+    radial-gradient(700px 500px at 100% 0%,rgba(62,207,154,.07),transparent 55%),
+    var(--bg);
+  background-attachment:fixed;
+}
+
+body[data-level="watch"] { --status:var(--watch); }
+body[data-level="danger"] { --status:var(--danger); }
+
+/* ---------- Header ---------- */
+
+header {
+  position:sticky;
+  top:0;
+  z-index:1000;
+  display:flex;
+  align-items:center;
+  gap:16px;
+  padding:14px 28px;
+  background:rgba(6,18,26,.78);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--edge);
+}
+
+.brand { display:flex; align-items:center; gap:12px; }
+
+.logo {
+  width:38px;
+  height:38px;
+  border-radius:11px;
+  display:grid;
+  place-items:center;
+  background:linear-gradient(145deg,#1d6f8f,#0b3447);
+  border:1px solid var(--edge-strong);
+  box-shadow:0 6px 20px rgba(76,195,232,.2);
+}
+
+.logo svg { width:20px; height:20px; }
+
+h1 { font-size:19px; font-weight:800; letter-spacing:-.01em; margin:0; line-height:1.1; }
+.tag { font-size:12px; color:var(--muted); margin:2px 0 0; }
+
+.spacer { flex:1; }
+
+#riskTxt { color:var(--muted); font-size:14px; font-weight:600; }
+
+#pill {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:6px 14px 6px 12px;
+  border-radius:99px;
+  font-size:13px;
+  font-weight:700;
+  text-transform:capitalize;
+  color:var(--status);
+  background:color-mix(in srgb,var(--status) 14%,transparent);
+  border:1px solid color-mix(in srgb,var(--status) 40%,transparent);
+}
+
+#pill::before {
+  content:"";
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--status);
+  box-shadow:0 0 0 0 var(--status);
+  animation:pulse 2.2s ease-out infinite;
+}
+
+@keyframes pulse {
+  0% { box-shadow:0 0 0 0 color-mix(in srgb,var(--status) 70%,transparent); }
+  100% { box-shadow:0 0 0 10px transparent; }
+}
+
+/* ---------- Layout ---------- */
+
+main {
+  display:grid;
+  gap:20px;
+  max-width:1480px;
+  margin:0 auto;
+  padding:24px 28px 40px;
+}
+
+.top { display:grid; gap:20px; grid-template-columns:1.15fr 1fr 1fr; }
+.panes { display:grid; gap:20px; grid-template-columns:1fr 1fr; }
+
+.box {
+  background:var(--panel);
+  border:1px solid var(--edge);
+  border-radius:var(--radius);
+  padding:22px;
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  box-shadow:0 20px 40px -24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.04);
+}
+
+h2 { font-size:15px; font-weight:700; margin:0 0 16px; letter-spacing:.005em; }
+
+/* ---------- Sensors ---------- */
+
+#sensors { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+
+.row {
+  display:grid;
+  grid-template-columns:1fr;
+  gap:4px;
+  padding:12px 14px;
+  border-radius:12px;
+  background:rgba(255,255,255,.03);
+  border:1px solid var(--edge);
+}
+
+.row span { font-size:12px; color:var(--muted); font-weight:600; }
+.row b { font-size:19px; font-weight:700; }
+
+.bar {
+  height:5px;
+  margin-top:4px;
+  border-radius:9px;
+  background:rgba(255,255,255,.08);
+  overflow:hidden;
+}
+
+.bar i {
+  display:block;
+  height:100%;
+  border-radius:9px;
+  background:linear-gradient(90deg,#2a8fb5,var(--water));
+  transition:width .6s cubic-bezier(.2,.7,.2,1);
+}
+
+.bar i.warn { background:linear-gradient(90deg,#c98a12,var(--watch)); }
+.bar i.crit { background:linear-gradient(90deg,#d63b30,var(--danger)); }
+
+/* ---------- Risk ---------- */
+
+.risk-head { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; }
+
+#riskNum {
+  font-size:54px;
+  font-weight:800;
+  letter-spacing:-.03em;
+  line-height:1;
+  color:var(--status);
+}
+
+.risk-head small { color:var(--muted); font-size:13px; font-weight:600; }
+
+#spark { display:block; margin:8px 0 18px; overflow:visible; }
+#spark polyline { stroke:var(--status); stroke-linejoin:round; stroke-linecap:round; filter:drop-shadow(0 0 6px color-mix(in srgb,var(--status) 55%,transparent)); }
+
+.box p { margin:0 0 10px; color:var(--muted); font-size:13px; }
+
+.seg {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:4px;
+  padding:4px;
+  border-radius:12px;
+  background:rgba(0,0,0,.28);
+  border:1px solid var(--edge);
+}
+
+/* ---------- Buttons ---------- */
+
+button {
+  font:inherit;
+  font-size:13px;
+  font-weight:600;
+  color:var(--text);
+  padding:9px 12px;
+  border:1px solid transparent;
+  background:transparent;
+  border-radius:9px;
+  cursor:pointer;
+  transition:background .18s,border-color .18s,color .18s;
+}
+
+button:hover { background:rgba(255,255,255,.07); }
+button:focus-visible { outline:2px solid var(--water); outline-offset:2px; }
+
+button.on {
+  background:rgba(76,195,232,.16);
+  border-color:rgba(76,195,232,.45);
+  color:#fff;
+}
+
+/* ---------- Precautions + alerts ---------- */
+
+ul { margin:0; padding:0; list-style:none; display:grid; gap:8px; }
+
+#prec li {
+  position:relative;
+  padding:10px 12px 10px 34px;
+  border-radius:10px;
+  background:rgba(255,255,255,.03);
+  border:1px solid var(--edge);
+  font-size:13.5px;
+}
+
+#prec li::before {
+  content:"";
+  position:absolute;
+  left:13px;
+  top:16px;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--water);
+}
+
+.alerts-title { margin-top:22px; }
+
+#alerts { max-height:170px; overflow:auto; display:grid; gap:8px; }
+#alerts > p { margin:0; }
+
+.alert {
+  border-left:3px solid var(--watch);
+  padding:8px 12px;
+  border-radius:0 10px 10px 0;
+  background:rgba(242,181,58,.08);
+  font-size:13px;
+}
+
+.alert b { display:block; font-size:11.5px; color:var(--muted); font-weight:600; }
+.alert.danger { border-color:var(--danger); background:rgba(255,90,77,.09); }
+.alert.safe { border-color:var(--safe); background:rgba(62,207,154,.08); }
+
+/* ---------- Map + 3D ---------- */
+
+.stage {
+  position:relative;
+  border-radius:var(--radius);
+  overflow:hidden;
+  border:1px solid var(--edge-strong);
+  box-shadow:0 30px 50px -30px rgba(0,0,0,.8);
+}
+
+#map,#three { height:480px; }
+
+#map { background:#0b1c25; border-radius:var(--radius); border:1px solid var(--edge-strong); }
+
+/* Darken OpenStreetMap tiles to match the theme */
+#map .leaflet-tile-pane { filter:invert(1) hue-rotate(185deg) brightness(.82) contrast(.9) saturate(.55); }
+
+.leaflet-popup-content-wrapper {
+  background:var(--panel-solid);
+  color:var(--text);
+  border:1px solid var(--edge-strong);
+  border-radius:12px;
+  font-family:'Manrope',system-ui,sans-serif;
+}
+
+.leaflet-popup-tip { background:var(--panel-solid); }
+.leaflet-container a.leaflet-popup-close-button { color:var(--muted); }
+.leaflet-control-attribution { background:rgba(6,18,26,.7)!important; color:var(--muted)!important; }
+.leaflet-control-attribution a { color:var(--water)!important; }
+
+.leaflet-bar a {
+  background:var(--panel-solid);
+  color:var(--text);
+  border-color:var(--edge);
+}
+
+#three {
+  position:relative;
+  overflow:hidden;
+  border-radius:var(--radius);
+  border:1px solid var(--edge-strong);
+  background:#07151c;
+  cursor:grab;
+}
+
+#three:active { cursor:grabbing; }
+#three canvas { display:block; width:100%; height:100%; }
+
+.ctl {
+  position:absolute;
+  left:12px;
+  top:12px;
+  z-index:20;
+  display:flex;
+  gap:6px;
+}
+
+.ctl button {
+  background:rgba(6,18,26,.7);
+  border-color:var(--edge-strong);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  margin:0;
+}
+
+#breach { color:#ffb0a8; border-color:rgba(255,90,77,.5); }
+#breach:hover { background:rgba(255,90,77,.18); }
+
+.zone-legend {
+  position:absolute;
+  right:12px;
+  top:12px;
+  z-index:20;
+  padding:12px 14px;
+  background:rgba(6,18,26,.72);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  border:1px solid var(--edge-strong);
+  border-radius:12px;
+  font-size:12px;
+  line-height:1.9;
+  color:var(--muted);
+}
+
+.zone-legend b { display:block; color:var(--text); font-size:12px; margin-bottom:2px; }
+
+.zone-legend i {
+  display:inline-block;
+  width:10px;
+  height:10px;
+  margin-right:8px;
+  border-radius:50%;
+  vertical-align:middle;
+}
+
+.extreme { background:#b42318; }
+.high { background:#e87524; }
+.moderate { background:#e5bd36; }
+.low { background:#32966a; }
+
+/* ---------- Responsive ---------- */
+
+@media(max-width:1100px) {
+  .top { grid-template-columns:1fr 1fr; }
+  .top .box:first-child { grid-column:1/3; }
+}
+
+@media(max-width:860px) {
+  header { padding:12px 16px; flex-wrap:wrap; }
+  main { padding:16px; gap:16px; }
+  .top,.panes { grid-template-columns:1fr; }
+  .top .box:first-child { grid-column:auto; }
+  #map,#three { height:380px; }
+  .spacer { display:none; }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  #pill::before { animation:none; }
+  .bar i { transition:none; }
+}
+</style>
+</head>
+
+<body data-level="safe">
+
+<header>
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#bfeeff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v6H3z"/><path d="M5 11v4M9 11v6M13 11v6M17 11v4"/><path d="M2 20c2-1.5 3.5-1.5 5.5 0s3.5 1.5 5.5 0 3.5-1.5 5.5 0 2.5 1 3.5 0"/></svg>
+    </div>
+    <div>
+      <h1>DamGuard AI</h1>
+      <p class="tag" style="margin:2px 0 0">Intelligent flood monitoring</p>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <span id="riskTxt"></span>
+  <span id="pill">safe</span>
+</header>
+
+<main>
+
+<section class="top">
+
+  <div class="box">
+    <h2>Live sensors</h2>
+    <div id="sensors"></div>
+  </div>
+
+  <div class="box">
+    <h2>Failure risk</h2>
+
+    <div class="risk-head">
+      <span id="riskNum">0%</span>
+      <small>risk score</small>
+    </div>
+
+    <svg id="spark" viewBox="0 0 240 60" width="100%" height="60" preserveAspectRatio="none">
+      <polyline fill="none" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+    </svg>
+
+    <p>Simulated risk and status update automatically from sensor readings.</p>
+  </div>
+
+  <div class="box">
+    <h2>What to do now</h2>
+    <ul id="prec"></ul>
+
+    <h2 class="alerts-title">Alert log</h2>
+    <div id="alerts"><p>No alerts yet.</p></div>
+  </div>
+
+</section>
+
+<section class="panes">
+
+  <div id="map"></div>
+
+  <div id="three">
+
+    <div class="ctl">
+      <button id="breach">Simulate breach</button>
+      <button id="reset">Reset</button>
+    </div>
+
+    <div class="zone-legend">
+      <b>Flood impact zones</b>
+      <div><i class="extreme"></i>Extreme</div>
+      <div><i class="high"></i>High</div>
+      <div><i class="moderate"></i>Moderate</div>
+      <div><i class="low"></i>Low</div>
+    </div>
+
+  </div>
+
+</section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+const $ = s => document.querySelector(s);
+
+const COL = {
+  safe:'#3ecf9a',
+  watch:'#f2b53a',
+  danger:'#ff5a4d'
+};
+
+const ZONE = {
+  low:'#32966a',
+  moderate:'#e5bd36',
+  high:'#e87524',
+  extreme:'#b42318'
+};
+
+const SENS = [
+  ['water_level_pct','Water level','%',100],
+  ['seepage_lps','Seepage','L/s',60],
+  ['vibration_mm_s','Vibration','mm/s',12],
+  ['tilt_deg','Tilt','°',2],
+  ['rainfall_mm_h','Rainfall','mm/h',100],
+  ['inflow_pct','Inflow','% of capacity',100]
+];
+
+/* ---------------- MAP ---------------- */
+
+const map = L.map('map').setView([10.42,77.37],11);
+
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  attribution:'© OpenStreetMap'
+}).addTo(map);
+
+const layer = L.layerGroup().addTo(map);
+let fitted = false;
+
+async function drawImpact() {
+  try {
+    const d = await (await fetch('/api/impact')).json();
+
+    layer.clearLayers();
+
+    L.marker([d.dam.lat,d.dam.lon])
+      .addTo(layer)
+      .bindPopup(d.dam.name);
+
+    const pts = [[d.dam.lat,d.dam.lon]];
+
+    d.impact.forEach(v => {
+      pts.push([v.lat,v.lon]);
+
+      L.circle([v.lat,v.lon],{
+        radius:400+v.depth_m*180,
+        color:ZONE[v.zone],
+        weight:2,
+        fillOpacity:.38
+      })
+      .addTo(layer)
+      .bindPopup(
+        `<b>${v.name}</b><br>
+        ${v.zone} zone<br>
+        Depth: ${v.depth_m} m<br>
+        Arrival: ${v.arrival_min} min<br>
+        Population: ${v.population}`
+      );
+    });
+
+    L.polyline(pts,{
+      color:'#4cc3e8',
+      weight:2,
+      dashArray:'6 6'
+    }).addTo(layer);
+
+    if(!fitted) {
+      map.fitBounds(pts,{padding:[30,30]});
+      fitted = true;
+    }
+
+  } catch(e) {
+    console.error('Map error:',e);
+  }
+}
+
+/* ---------------- DASHBOARD ---------------- */
+
+let baseLevel = 0.8;
+
+async function refresh() {
+  try {
+    const s = await (await fetch('/api/state')).json();
+    const lv = s.pred.level;
+
+    $('#pill').textContent = lv;
+    document.body.dataset.level = COL[lv] ? lv : 'safe';
+
+    const risk = Math.round(s.pred.risk*100);
+    $('#riskTxt').textContent = `Failure risk ${risk}%`;
+    $('#riskNum').textContent = `${risk}%`;
+
+    $('#sensors').innerHTML = SENS.map(([k,n,u,m])=>{
+      const pct = Math.min(100,(s.reading[k]||0)/m*100);
+      const cls = pct>80 ? 'crit' : pct>60 ? 'warn' : '';
+      return `
+      <div class="row">
+        <span>${n}</span>
+        <b>${Number(s.reading[k]||0).toFixed(1)} ${u}</b>
+        <div class="bar">
+          <i class="${cls}" style="width:${pct}%"></i>
+        </div>
+      </div>`;
+    }).join('');
+
+    document.querySelectorAll('[data-s]').forEach(b=>{
+      b.classList.toggle('on',b.dataset.s===s.scenario);
+    });
+
+    const h = s.history || [];
+
+    const pts = h.map((v,i)=>
+      `${i*240/59},${58-v*56}`
+    ).join(' ');
+
+    $('#spark polyline').setAttribute('points',pts);
+
+    $('#prec').innerHTML = (s.precautions||[])
+      .map(p=>`<li>${p}</li>`).join('');
+
+    if(s.alerts && s.alerts.length) {
+      $('#alerts').innerHTML = s.alerts.map(a=>`
+        <div class="alert ${a.level}">
+          <b>${a.time||''}</b> ${a.message}
+        </div>
+      `).join('');
+    }
+
+    baseLevel = 0.8+(s.reading.water_level_pct||0)/100*3;
+
+    drawImpact();
+
+  } catch(e) {
+    console.error('Dashboard error:',e);
+  }
+}
+
+document.querySelectorAll('[data-s]').forEach(b=>{
+  b.onclick = ()=>{
+    fetch('/api/scenario',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({scenario:b.dataset.s})
+    }).then(refresh);
+  };
+});
+
+refresh();
+setInterval(refresh,2000);
+
+/* ---------------- THREE.JS SCENE ---------------- */
+
+const el = $('#three');
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x07151c);
+
+const cam = new THREE.PerspectiveCamera(50,1,.1,500);
+
+const ren = new THREE.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(window.devicePixelRatio,2));
+el.appendChild(ren.domElement);
+
+scene.add(new THREE.HemisphereLight(0xcfe9f5,0x1b2a30,1.0));
+
+const sun = new THREE.DirectionalLight(0xfff3dd,.7);
+sun.position.set(-10,30,10);
+scene.add(sun);
+
+/* TERRAIN */
+
+const terr = (x,z) =>
+  .045*z*z-.03*x-(x<0?1.5*Math.min(1,-x/6):0);
+
+function grid(w,d,sx,sz,cx,fn) {
+  const g = new THREE.PlaneGeometry(w,d,sx,sz);
+  g.rotateX(-Math.PI/2);
+  g.translate(cx,0,0);
+
+  const p = g.attributes.position;
+  fn(p);
+
+  g.computeVertexNormals();
+  return g;
+}
+
+const land = new THREE.Mesh(
+  grid(70,30,70,30,15,p=>{
+    for(let i=0;i<p.count;i++) {
+      p.setY(i,terr(p.getX(i),p.getZ(i)));
+    }
+  }),
+  new THREE.MeshLambertMaterial({
+    color:0x5d6f66,
+    flatShading:true
+  })
+);
+
+scene.add(land);
+
+/* WATER */
+
+const wm = new THREE.MeshLambertMaterial({
+  color:0x2aa9d6,
+  transparent:true,
+  opacity:.8,
+  side:THREE.DoubleSide
+});
+
+const res = new THREE.Mesh(
+  grid(26,20,26,20,-13,()=>{}),
+  wm
+);
+
+const flood = new THREE.Mesh(
+  grid(50,30,50,30,25,()=>{}),
+  wm
+);
+
+scene.add(res,flood);
+
+/* DAM STRUCTURE */
+
+const dm = new THREE.MeshLambertMaterial({
+  color:0xd5dbdc
+});
+
+const mk = (z0,z1) => {
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(1,5,z1-z0),
+    dm
+  );
+
+  m.position.set(0,2,(z0+z1)/2);
+  scene.add(m);
+  return m;
+};
+
+mk(-9,-3);
+const mid = mk(-3,3);
+mk(3,9);
+
+
+/* ========== 3D FLOOD IMPACT ZONES ========== */
+
+const impactZones = [];
+const zoneColors = [
+  0xb42318,
+  0xe87524,
+  0xe5bd36,
+  0x32966a
+];
+
+for (let i = 0; i < 4; i++) {
+  const startX = i * 12;
+  const centerX = startX + 6;
+
+  const geometry = new THREE.PlaneGeometry(12, 18, 12, 18);
+  geometry.rotateX(-Math.PI / 2);
+
+  const pos = geometry.attributes.position;
+
+  for (let j = 0; j < pos.count; j++) {
+    const x = centerX + pos.getX(j);
+    const z = pos.getZ(j);
+
+    pos.setY(j, terr(x, z) + 0.4);
+  }
+
+  pos.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+
+  const material = new THREE.MeshBasicMaterial({
+    color: zoneColors[i],
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.85,
+    depthTest: false,
+    depthWrite: false
+  });
+
+  const zone = new THREE.Mesh(geometry, material);
+  zone.position.set(centerX, 0, 0);
+  zone.renderOrder = 100 + i;
+  zone.frustumCulled = false;
+  zone.visible = false;
+
+  scene.add(zone);
+  impactZones.push(zone);
+}
+
+function updateImpactZones() {
+  impactZones.forEach((zone, i) => {
+    zone.visible = front >= 0 && front >= i * 12;
+  });
+}
+
+/* ---------------- SIMULATION CONTROLS ---------------- */
+
+let front = -1;
+let az = -0.6;
+
+el.addEventListener('pointermove',e=>{
+  if(e.buttons) {
+    az += e.movementX*.01;
+  }
+});
+
+async function setScenario(scenario) {
+  const r = await fetch('/api/scenario', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({scenario})
+  });
+  if (!r.ok) throw new Error('Scenario update failed');
+}
+$('#breach').onclick = async () => {
+  try { await setScenario('critical'); front = 0; }
+  catch(e) { console.error(e); alert('Simulation start failed'); }
+};
+$('#reset').onclick = async () => {
+  try {
+    await setScenario('normal'); front = -1;
+    impactZones.forEach(zone => { zone.visible = false; });
+  } catch(e) { console.error(e); alert('Reset failed'); }
+};
+
+/* ---------------- RESIZE ---------------- */
+
+function size() {
+  const w = el.clientWidth;
+  const h = el.clientHeight;
+
+  ren.setSize(w,h);
+
+  cam.aspect = w/h;
+  cam.updateProjectionMatrix();
+}
+
+addEventListener('resize',size);
+size();
+
+/* ---------------- FLOOD ANIMATION ---------------- */
+
+function shape(mesh,fn) {
+
+  const p = mesh.geometry.attributes.position;
+
+  for(let i=0;i<p.count;i++) {
+
+    const x = p.getX(i);
+    const z = p.getZ(i);
+
+    const t = terr(x,z);
+    const y = fn(x,z);
+
+    p.setY(i,y>t?y:t-.05);
+  }
+
+  p.needsUpdate = true;
+  mesh.geometry.computeVertexNormals();
+}
+
+function frame(t) {
+
+  const w = Math.sin(t/400)*.05;
+  let lvl = baseLevel;
+
+  if(front>=0) {
+    front = Math.min(60,front+.12);
+    lvl = Math.max(.8,baseLevel-front/60*2.5);
+  }
+
+  mid.scale.y = front>=0
+    ? Math.max(.15,1-front/6)
+    : 1;
+
+  mid.position.y = 2-(1-mid.scale.y)*2.5;
+
+  shape(res,()=>lvl+w);
+
+  shape(flood,(x,z)=>
+    front<0 || x>front
+      ? -9
+      : terr(x,0)+6*Math.exp(-x/18)*
+        Math.min(1,(front-x)/6)+w
+  );
+
+  updateImpactZones();
+
+  const R = 34;
+
+  cam.position.set(
+    12+R*Math.sin(az)*-1,
+    18,
+    R*Math.cos(az)
+  );
+
+  cam.lookAt(12,0,0);
+
+  ren.render(scene,cam);
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>
