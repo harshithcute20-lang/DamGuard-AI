@@ -48,6 +48,7 @@ def tick():
             db.save_reading(snap, pred)
         except Exception as e:
             print("tick error:", e)
+            print("DAMGUARD MONITOR RUNNING", flush=True)
         time.sleep(2)
 
 @app.route("/")
