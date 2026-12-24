@@ -33,6 +33,7 @@ def impact(risk):
                     "depth_m": round(depth, 1), "arrival_min": round(d/(18*(0.5+0.5*scale))*60), "zone": zone})
     return out
 
+
 def tick():
     while True:
         try:
@@ -40,15 +41,19 @@ def tick():
                 r = state["reading"]
                 for f, t, n in zip(FEATURES, TARGET[state["scenario"]], NOISE):
                     r[f] = round(max(0, r[f] + 0.25*(t-r[f]) + random.gauss(0, n)), 2)
+
                 pred = model.predict(r)
                 state["pred"] = pred
                 state["history"] = (state["history"] + [pred["risk"]])[-60:]
                 snap, imp = dict(r), impact(pred["risk"])
+
             dispatch(pred["level"], pred["risk"], imp, db.save_alert)
             db.save_reading(snap, pred)
+
         except Exception as e:
-            print("tick error:", e)
-            print("DAMGUARD MONITOR RUNNING", flush=True)
+            print("tick error:", e, flush=True)
+
+        print("DAMGUARD MONITOR RUNNING", flush=True)
         time.sleep(2)
 
 @app.route("/")
@@ -81,15 +86,19 @@ def api_impact():
         risk = state["pred"]["risk"]
     return jsonify(dam=DAM, impact=impact(risk))
 
+
 _monitor_started = False
 
 def start_monitor():
     global _monitor_started
+
     if not _monitor_started:
         _monitor_started = True
+        print("DAMGUARD MONITOR STARTING", flush=True)
         threading.Thread(target=tick, daemon=True).start()
 
+# Start monitoring when Gunicorn imports this file
+start_monitor()
 
 if __name__ == "__main__":
-    start_monitor()
     app.run(host="0.0.0.0", port=5000, debug=False)
