@@ -80,6 +80,15 @@ def api_impact():
         risk = state["pred"]["risk"]
     return jsonify(dam=DAM, impact=impact(risk))
 
+_monitor_started = False
+
+def start_monitor():
+    global _monitor_started
+    if not _monitor_started:
+        _monitor_started = True
+        threading.Thread(target=tick, daemon=True).start()
+
+
 if __name__ == "__main__":
-    threading.Thread(target=tick, daemon=True).start()
-    app.run(debug=False, port=5000)
+    start_monitor()
+    app.run(host="0.0.0.0", port=5000, debug=False)
